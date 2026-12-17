@@ -2,29 +2,30 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Particle Portrait</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Great+Vibes&display=swap" rel="stylesheet">
 <style>
-  :root { --bg:#0e0409; --ink:#e9edf5; --muted:#8a93a6; --line:#1c2233; --accent:#7fb2ff; }
+  :root { --bg:#0e0409; --ink:#f4e6ec; --muted:#9c8590; --line:#3a1a27; --accent:#ff5c8a; }
   * { box-sizing: border-box; }
-  html, body { margin:0; height:100%; background:var(--bg); color:var(--ink);
-    font-family: "Segoe UI", system-ui, sans-serif; }
-  .app { display:flex; flex-direction:column; align-items:center; min-height:100%; padding:16px; gap:12px; }
-  .bar { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:center; width:100%; max-width:720px; }
-  .btn { background:transparent; color:var(--ink); border:1px solid var(--line); border-radius:999px;
-    padding:9px 16px; font-size:14px; cursor:pointer; }
-  .btn:hover, .btn:focus-visible { border-color:var(--accent); outline:none; }
-  input[type=text] { background:transparent; color:var(--ink); border:1px solid var(--line);
-    border-radius:999px; padding:9px 14px; font-size:14px; width:150px; }
-  label.opt { font-size:13px; color:var(--muted); display:flex; align-items:center; gap:6px; }
-  input[type=range] { width:90px; accent-color:var(--accent); }
-  .stage { position:relative; width:100%; max-width:720px; aspect-ratio:9/12; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
-  canvas { width:100%; height:100%; display:block; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink);
+    font-family:"Segoe UI", system-ui, sans-serif; }
+  .app { height:100vh; height:100dvh; display:flex; flex-direction:column; padding:8px; gap:8px; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; flex:none; }
+  .btn, select, input[type=text] { background:transparent; color:var(--ink); border:1px solid var(--line);
+    border-radius:999px; padding:7px 13px; font-size:13px; font-family:inherit; }
+  .btn { cursor:pointer; }
+  select option { background:#1a0a12; }
+  .btn:hover, .btn:focus-visible, select:focus-visible, input:focus-visible { border-color:var(--accent); outline:none; }
+  input[type=text] { width:90px; }
+  label.opt { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:6px; }
+  input[type=range] { width:80px; accent-color:var(--accent); }
+  .stage { position:relative; flex:1; min-height:0; border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
   .hint { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted);
-    font-size:15px; text-align:center; padding:24px; pointer-events:none; }
+    font-size:14px; text-align:center; padding:24px; pointer-events:none; }
 </style>
 </head>
 <body>
@@ -32,67 +33,66 @@
   <div class="bar">
     <button class="btn" id="pick">Upload photo</button>
     <input type="file" id="file" accept="image/*" hidden>
-    <input type="text" id="name" value="AARU" placeholder="Name text" maxlength="14">
-    <label class="opt">Letter size <input type="range" id="gap" min="7" max="16" value="10"></label>
+    <input type="text" id="name" value="AARU" placeholder="Name" maxlength="14" aria-label="Name text">
+    <select id="mode" aria-label="Colours">
+      <option value="love">Love colours</option>
+      <option value="orig">Original colours</option>
+    </select>
+    <label class="opt">Dot size <input type="range" id="gap" min="3" max="12" value="6"></label>
     <button class="btn" id="replay">Replay</button>
     <button class="btn" id="save">Save PNG</button>
   </div>
-  <div class="stage">
+  <div class="stage" id="stage">
     <canvas id="c"></canvas>
-    <div class="hint" id="hint">Add a file named photo.jpg next to this page, or upload a photo. A plain background works best. Move your mouse or finger over the portrait to scatter the dots.</div>
+    <div class="hint" id="hint">Add a file named photo.jpg next to this page, or upload a photo. Any colours and any background work.</div>
   </div>
 </div>
 
 <script>
-const cv = document.getElementById('c'), ctx = cv.getContext('2d');
+const cv = document.getElementById('c'), ctx = cv.getContext('2d'), stage = document.getElementById('stage');
 const fileEl = document.getElementById('file'), nameEl = document.getElementById('name'),
-      gapEl = document.getElementById('gap'), hint = document.getElementById('hint');
-const WORD = 'aaru';
-let W, H, dpr, particles = [], img = null, t0 = 0, mouse = { x:-999, y:-999 };
+      gapEl = document.getElementById('gap'), modeEl = document.getElementById('mode'), hint = document.getElementById('hint');
+let W = 0, H = 0, dpr = 1, particles = [], img = null, t0 = 0, mouse = { x:-999, y:-999 };
 
 function resize() {
   dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const r = cv.getBoundingClientRect();
-  W = r.width; H = r.height;
+  const r = stage.getBoundingClientRect();
+  W = Math.max(1, r.width); H = Math.max(1, r.height);
   cv.width = W * dpr; cv.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   if (img) build();
 }
 
+function colorFor(p) {
+  if (modeEl.value === 'orig') {
+    const f = (v) => Math.round(45 + v * 210 / 255);      // lift very dark pixels so they stay visible
+    return `rgb(${f(p.r)},${f(p.g)},${f(p.b)})`;
+  }
+  const hue = 330 + 30 * (p.tx / W);                      // pink -> rose -> red
+  return `hsl(${hue},88%,${32 + p.lum * 48}%)`;
+}
+
 function build() {
   const gap = +gapEl.value;
-  // fit the photo into the upper ~78% of the canvas
-  const boxW = W, boxH = H * 0.78;
+  // fit the COMPLETE photo inside the stage, leaving a strip at the bottom for the name
+  const boxW = W - 16, boxH = H * 0.9 - 8;
   const s = Math.min(boxW / img.width, boxH / img.height);
-  const w = Math.floor(img.width * s), h = Math.floor(img.height * s);
-  const ox = (W - w) / 2, oy = 0;
+  const w = Math.max(1, Math.floor(img.width * s)), h = Math.max(1, Math.floor(img.height * s));
+  const ox = (W - w) / 2, oy = 8 + (boxH - h) / 2;
   const off = document.createElement('canvas'); off.width = w; off.height = h;
-  const o = off.getContext('2d'); o.drawImage(img, 0, 0, w, h);
+  const o = off.getContext('2d');
+  o.fillStyle = '#fff'; o.fillRect(0, 0, w, h);           // transparent PNGs get a white base
+  o.drawImage(img, 0, 0, w, h);
   const data = o.getImageData(0, 0, w, h).data;
 
-  // estimate background colour from the corners so plain backdrops get removed
-  const px = (x, y) => { const i = (y * w + x) * 4; return [data[i], data[i+1], data[i+2]]; };
-  const cs = [px(2,2), px(w-3,2), px(2,h-3), px(w-3,h-3)];
-  const bg = [0,1,2].map(k => cs.reduce((a, c) => a + c[k], 0) / 4);
-
   particles = [];
-  for (let y = 0, row = 0; y < h; y += gap, row++) {
-    for (let x = 0, col = 0; x < w; x += gap, col++) {
-      const i = (y * w + x) * 4, r = data[i], g = data[i+1], b = data[i+2], a = data[i+3];
-      if (a < 40) continue;
-      const diff = Math.abs(r-bg[0]) + Math.abs(g-bg[1]) + Math.abs(b-bg[2]);
-      if (diff < 60) continue;                       // skip background
-      const lum = (0.299*r + 0.587*g + 0.114*b) / 255;
-      const tx = ox + x, ty = oy + y;
-      // dissolve zone: lower part breaks into drifting dust
-      const fall = Math.max(0, (y / h - 0.62) / 0.38);
-      particles.push({
-        tx, ty, r: gap, ch: WORD[(col + row) % WORD.length],
-        lum, fall,
-        x: Math.random() * W, y: Math.random() * H,   // start scattered
-        vx: 0, vy: 0, seed: Math.random() * 6.28,
-        delay: Math.random() * 0.8
-      });
+  for (let y = Math.floor(gap / 2); y < h; y += gap) {
+    for (let x = Math.floor(gap / 2); x < w; x += gap) {
+      const i = (y * w + x) * 4, r = data[i], g = data[i+1], b = data[i+2];
+      const p = { tx: ox + x, ty: oy + y, r, g, b, lum: (0.299*r + 0.587*g + 0.114*b) / 255,
+        rad: gap * 0.42, x: Math.random() * W, y: Math.random() * H, vx: 0, vy: 0, delay: Math.random() * 0.8 };
+      p.col = colorFor(p);
+      particles.push(p);
     }
   }
   t0 = performance.now();
@@ -101,46 +101,32 @@ function build() {
 function frame(now) {
   const t = (now - t0) / 1000;
   ctx.fillStyle = '#0e0409'; ctx.fillRect(0, 0, W, H);
-  // soft glow behind portrait
-  const gr = ctx.createRadialGradient(W/2, H*0.4, 10, W/2, H*0.4, W*0.7);
-  gr.addColorStop(0, 'rgba(210,40,95,.22)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  const gr = ctx.createRadialGradient(W/2, H*0.45, 10, W/2, H*0.45, Math.max(W, H) * 0.7);
+  gr.addColorStop(0, 'rgba(210,40,95,.18)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H);
 
-  ctx.font = `700 ${particles.length ? particles[0].r * 1.25 : 10}px Georgia, serif`;
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   for (const p of particles) {
-    const k = Math.min(1, Math.max(0, (t - p.delay) / 1.6));       // assemble progress
+    const k = Math.min(1, Math.max(0, (t - p.delay) / 1.6));
     const e = 1 - Math.pow(1 - k, 3);
-    let gx = p.tx, gy = p.ty;
-    // dust drift in the dissolving zone
-    if (p.fall > 0 && k >= 1) {
-      gy += p.fall * (14 + 10 * Math.sin(t * 1.2 + p.seed)) + p.fall * p.fall * 18;
-      gx += Math.sin(t * 0.8 + p.seed) * p.fall * 6;
-    }
-    // spring toward goal
-    p.vx += (gx - p.x) * 0.06 * (0.3 + e); p.vy += (gy - p.y) * 0.06 * (0.3 + e);
-    // mouse repulsion
+    p.vx += (p.tx - p.x) * 0.06 * (0.3 + e); p.vy += (p.ty - p.y) * 0.06 * (0.3 + e);
     const dx = p.x - mouse.x, dy = p.y - mouse.y, d2 = dx*dx + dy*dy;
     if (d2 < 5000) { const f = (1 - d2 / 5000) * 2.2; p.vx += dx * f * 0.08; p.vy += dy * f * 0.08; }
     p.vx *= 0.82; p.vy *= 0.82; p.x += p.vx; p.y += p.vy;
-
-    const alpha = (0.35 + p.lum * 0.65) * (1 - p.fall * 0.45) * (0.2 + 0.8 * e);
-    const hue = 330 + 30 * (p.tx / W) + 6 * Math.sin(t * 1.4 + p.seed);   // pink -> rose -> red
-    const light = 34 + p.lum * 46;
-    ctx.fillStyle = `hsla(${hue},88%,${light}%,${alpha})`;
-    ctx.fillText(p.ch, p.x, p.y);
+    ctx.globalAlpha = 0.2 + 0.8 * e;
+    ctx.fillStyle = p.col;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.rad, 0, 6.2832); ctx.fill();
   }
+  ctx.globalAlpha = 1;
 
-  // name text
-  const txt = nameEl.value.trim();
+  const txt = nameEl.value.trim().toUpperCase();
   if (txt) {
-    const fs = Math.min(W * 0.14, (W * 0.84) / (txt.length * 0.5));
+    const fs = Math.min(W * 0.055, H * 0.06, (W * 0.8) / (txt.length * 0.5));
     ctx.font = `400 ${fs}px "Great Vibes", "Brush Script MT", cursive`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const y = H * 0.91, a = Math.min(1, Math.max(0, (t - 1.2) / 1));
+    const y = H - Math.max(fs * 0.9, H * 0.05), a = Math.min(1, Math.max(0, (t - 1.2) / 1));
     const g = ctx.createLinearGradient(0, y - fs/2, 0, y + fs/2);
     g.addColorStop(0, `rgba(255,120,150,${a})`); g.addColorStop(1, `rgba(214,28,78,${a})`);
-    ctx.shadowColor = `rgba(255,60,110,${0.7 * a})`; ctx.shadowBlur = 18;
+    ctx.shadowColor = `rgba(255,60,110,${0.7 * a})`; ctx.shadowBlur = 12;
     ctx.fillStyle = g; ctx.fillText(txt, W / 2, y);
     ctx.shadowBlur = 0;
   }
@@ -153,24 +139,6 @@ function load(file) {
   im.src = URL.createObjectURL(file);
 }
 
-document.getElementById('pick').onclick = () => fileEl.click();
-fileEl.onchange = e => e.target.files[0] && load(e.target.files[0]);
-document.getElementById('replay').onclick = () => img && build();
-gapEl.oninput = () => img && build();
-document.getElementById('save').onclick = () => {
-  const a = document.createElement('a'); a.download = 'particle-portrait.png';
-  a.href = cv.toDataURL('image/png'); a.click();
-};
-const move = e => {
-  const r = cv.getBoundingClientRect(), p = e.touches ? e.touches[0] : e;
-  mouse.x = p.clientX - r.left; mouse.y = p.clientY - r.top;
-};
-cv.addEventListener('mousemove', move);
-cv.addEventListener('touchmove', e => { move(e); e.preventDefault(); }, { passive:false });
-cv.addEventListener('mouseleave', () => { mouse.x = mouse.y = -999; });
-cv.addEventListener('touchend', () => { mouse.x = mouse.y = -999; });
-window.addEventListener('resize', resize);
-// auto-load photo.jpg / photo.jpeg / photo.png / photo.webp from the same folder
 function autoLoad(names) {
   if (!names.length) return;
   const im = new Image();
@@ -185,6 +153,25 @@ function autoLoad(names) {
   im.onerror = () => autoLoad(names.slice(1));
   im.src = names[0];
 }
+
+document.getElementById('pick').onclick = () => fileEl.click();
+fileEl.onchange = e => e.target.files[0] && load(e.target.files[0]);
+document.getElementById('replay').onclick = () => img && build();
+gapEl.oninput = () => img && build();
+modeEl.onchange = () => particles.forEach(p => p.col = colorFor(p));
+document.getElementById('save').onclick = () => {
+  const a = document.createElement('a'); a.download = 'particle-portrait.png';
+  a.href = cv.toDataURL('image/png'); a.click();
+};
+const move = e => {
+  const r = cv.getBoundingClientRect(), p = e.touches ? e.touches[0] : e;
+  mouse.x = p.clientX - r.left; mouse.y = p.clientY - r.top;
+};
+cv.addEventListener('mousemove', move);
+cv.addEventListener('touchmove', e => { move(e); e.preventDefault(); }, { passive:false });
+cv.addEventListener('mouseleave', () => { mouse.x = mouse.y = -999; });
+cv.addEventListener('touchend', () => { mouse.x = mouse.y = -999; });
+window.addEventListener('resize', resize);
 resize(); requestAnimationFrame(frame);
 document.fonts && document.fonts.load('40px "Great Vibes"');
 autoLoad(['photo.jpg', 'photo.jpeg', 'photo.png', 'photo.webp']);
